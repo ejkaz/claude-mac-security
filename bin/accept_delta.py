@@ -15,7 +15,7 @@ import json
 import os
 import sys
 
-DATA = os.path.expanduser("~/.mac-security-suite")
+DATA = os.path.expanduser(os.environ.get("MAC_SECURITY_DATA", "~/.mac-security-suite"))
 
 
 def main():

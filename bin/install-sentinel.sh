@@ -29,6 +29,10 @@ cat > "$PLIST" <<EOF
     <string>/bin/bash</string>
     <string>$BIN/sentinel.sh</string>
   </array>
+  <key>EnvironmentVariables</key>
+  <dict>
+    <key>PATH</key><string>/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
+  </dict>
   <key>StartCalendarInterval</key>
   <dict>
     <key>Weekday</key><integer>1</integer>
@@ -46,3 +50,11 @@ launchctl bootstrap "gui/$(id -u)" "$PLIST"
 echo "sentinel installed: $LABEL (Mondays 09:15, runs $BIN/sentinel.sh)"
 echo "NOTE: for full persistence coverage in cron, grant KnockKnock.app Full Disk Access"
 echo "      (FDA on your terminal does not extend to launchd jobs)."
+BASE_REAL="$(cd "$HOME/.mac-security-suite/baselines" 2>/dev/null && pwd -P || true)"
+case "$BASE_REAL" in
+  "$HOME/Desktop"*|"$HOME/Documents"*)
+    echo "WARN: ~/.mac-security-suite/baselines resolves inside Desktop/Documents ($BASE_REAL)."
+    echo "      macOS TCC blocks launchd from reading Desktop/Documents — keep baselines"
+    echo "      directly under ~/.mac-security-suite/baselines/ and copy backups out instead."
+    ;;
+esac

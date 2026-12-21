@@ -32,8 +32,15 @@ code "$(softwareupdate --schedule 2>/dev/null || echo 'n/a')"
 # ── GUI guardian presence (prevention layer the harness can't drive) ───────
 hr "GUI guardians (real-time prevention)"
 for app in BlockBlock OverSight RansomWhere; do
-  if [ -d "/Applications/${app}.app" ]; then note "✅ ${app}.app installed."
-  else note "⬜ ${app} not installed — recommended (objective-see.org)."; fi
+  if [ -d "/Applications/${app}.app" ] || [ -d "/Library/Objective-See/${app}/${app}.app" ] || [ -d "/Applications/${app} Helper.app" ]; then
+    if pgrep -x "$app" >/dev/null 2>&1; then
+      note "✅ ${app}.app installed (running)."
+    else
+      note "✅ ${app}.app installed (not currently running)."
+    fi
+  else
+    note "⬜ ${app} not installed — recommended (objective-see.org)."
+  fi
 done
 
 # ── Lynis (optional, deeper) ───────────────────────────────────────────────
