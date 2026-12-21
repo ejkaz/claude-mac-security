@@ -17,7 +17,22 @@ import json
 import os
 import sys
 
-DATA = os.path.expanduser("~/.mac-security-suite")
+DATA = os.path.expanduser(os.environ.get("MAC_SECURITY_DATA", "~/.mac-security-suite"))
+
+
+def die(msg):
+    print(f"error: {msg}", file=sys.stderr)
+    sys.exit(2)
+
+
+def load_json(path, label):
+    try:
+        with open(path) as fh:
+            return json.load(fh)
+    except OSError as exc:
+        die(f"cannot read {label} at {path}: {exc}")
+    except json.JSONDecodeError as exc:
+        die(f"invalid JSON in {label} at {path}: {exc}")
 
 
 def identity(detail):
@@ -27,25 +42,33 @@ def identity(detail):
 def main():
     args = sys.argv[1:]
     if not args or args[0] not in ("persistence", "egress", "posture"):
-        sys.exit(__doc__)
+        print(__doc__, file=sys.stderr)
+        sys.exit(2)
     kind = args[0]
     snap_path = f"{DATA}/snapshots/{kind}.json"
     if "--snapshot" in args:
-        snap_path = args[args.index("--snapshot") + 1]
+        idx = args.index("--snapshot")
+        if idx + 1 >= len(args):
+            die("--snapshot requires a file path")
+        snap_path = args[idx + 1]
     base_path = f"{DATA}/baselines/{kind}.baseline.json"
 
-    snap = json.load(open(snap_path))
+    snap = load_json(snap_path, "snapshot")
 
     if "--init" in args:
-        os.makedirs(os.path.dirname(base_path), exist_ok=True)
-        json.dump(snap, open(base_path, "w"), indent=1, sort_keys=True)
+        try:
+            os.makedirs(os.path.dirname(base_path), exist_ok=True)
+            with open(base_path, "w") as fh:
+                json.dump(snap, fh, indent=1, sort_keys=True)
+        except OSError as exc:
+            die(f"cannot write baseline at {base_path}: {exc}")
         print(f"baseline initialized: {base_path} "
               f"({sum(len(v) for v in snap.values())} items)")
         return
 
     if not os.path.exists(base_path):
-        sys.exit(f"no baseline at {base_path} — run with --init first")
-    base = json.load(open(base_path))
+        die(f"no baseline at {base_path} — run with --init first")
+    base = load_json(base_path, "baseline")
 
     added, removed, changed = [], [], []
     for sec in sorted(set(snap) | set(base)):

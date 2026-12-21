@@ -10,8 +10,9 @@
 # Schedule via launchd (see bin/install-sentinel.sh).
 
 set -uo pipefail
+export PATH="/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin:${PATH:-}"
 BIN="$(cd "$(dirname "$0")" && pwd)"
-DATA="$HOME/.mac-security-suite"
+DATA="${MAC_SECURITY_DATA:-$HOME/.mac-security-suite}"
 mkdir -p "$DATA/snapshots" "$DATA/audits"
 LEDGER="$DATA/ledger.jsonl"
 TS="$(date +%Y-%m-%dT%H:%M:%S%z)"
@@ -29,34 +30,45 @@ if [ "$MODE" = "deep" ]; then
 fi
 
 REPORT="$DATA/audits/sentinel_$(date +%Y%m%d_%H%M%S).md"
-TOTAL_ADDED=0; TOTAL_CHANGED=0; TOTAL_REMOVED=0; SUMMARY=""
+TOTAL_ADDED=0; TOTAL_CHANGED=0; TOTAL_REMOVED=0; TOTAL_ERRORS=0; SUMMARY=""
 
 {
   echo "# Sentinel run — $TS (mode: $MODE)"
   for kind in persistence egress posture; do
     if ! python3 "$BIN/snapshot.py" "$kind" > "$DATA/snapshots/$kind.json" 2>"$DATA/snapshots/$kind.err"; then
       echo; echo "## $kind: SNAPSHOT FAILED"; cat "$DATA/snapshots/$kind.err"
+      TOTAL_ERRORS=$((TOTAL_ERRORS+1))
       SUMMARY="$SUMMARY $kind:ERR"
       continue
     fi
     echo
     DIFF_OUT="$(python3 "$BIN/baseline_diff.py" "$kind" 2>&1)"
+    DIFF_RC=$?
     echo "$DIFF_OUT"
-    counts="$(echo "$DIFF_OUT" | head -1 | grep -oE '[0-9]+ (added|changed|removed)' | awk '{print $1}' | tr '\n' ' ')"
+    HEADER="$(printf '%s\n' "$DIFF_OUT" | head -1)"
+    if [ "$DIFF_RC" -gt 1 ] || ! printf '%s\n' "$HEADER" | grep -qE "^# $kind diff — [0-9]+ added / [0-9]+ changed / [0-9]+ removed$"; then
+      echo "## $kind: DIFF FAILED (rc=$DIFF_RC)"
+      TOTAL_ERRORS=$((TOTAL_ERRORS+1))
+      SUMMARY="$SUMMARY $kind:DIFF_ERR"
+      continue
+    fi
+    counts="$(printf '%s\n' "$HEADER" | grep -oE '[0-9]+ (added|changed|removed)' | awk '{print $1}' | tr '\n' ' ')"
     a=$(echo "$counts" | awk '{print $1+0}'); c=$(echo "$counts" | awk '{print $2+0}'); r=$(echo "$counts" | awk '{print $3+0}')
     TOTAL_ADDED=$((TOTAL_ADDED+a)); TOTAL_CHANGED=$((TOTAL_CHANGED+c)); TOTAL_REMOVED=$((TOTAL_REMOVED+r))
     SUMMARY="$SUMMARY $kind:+$a/≠$c/-$r"
   done
 } > "$REPORT" 2>&1
 
-printf '{"ts": "%s", "mode": "%s", "month": "%s", "added": %d, "changed": %d, "removed": %d, "report": "%s"}\n' \
-  "$TS" "$MODE" "$(date +%Y-%m)" "$TOTAL_ADDED" "$TOTAL_CHANGED" "$TOTAL_REMOVED" "$REPORT" >> "$LEDGER"
+printf '{"ts": "%s", "mode": "%s", "month": "%s", "added": %d, "changed": %d, "removed": %d, "errors": %d, "report": "%s"}\n' \
+  "$TS" "$MODE" "$(date +%Y-%m)" "$TOTAL_ADDED" "$TOTAL_CHANGED" "$TOTAL_REMOVED" "$TOTAL_ERRORS" "$REPORT" >> "$LEDGER"
 
 FINDINGS=$((TOTAL_ADDED + TOTAL_CHANGED))
-if [ "$FINDINGS" -gt 0 ]; then
-  osascript -e "display notification \"$FINDINGS new delta(s):$SUMMARY — review $(basename "$REPORT")\" with title \"mac-security-suite sentinel\" sound name \"Basso\"" 2>/dev/null || true
-  echo "⚠️ $FINDINGS finding(s) —$SUMMARY — $REPORT"
-  exit 1
+if [ "$FINDINGS" -gt 0 ] || [ "$TOTAL_ERRORS" -gt 0 ]; then
+  if [ "${SENTINEL_NO_NOTIFY:-0}" != "1" ]; then
+    osascript -e "display notification \"$FINDINGS delta(s), $TOTAL_ERRORS error(s):$SUMMARY — review $(basename "$REPORT")\" with title \"mac-security-suite sentinel\" sound name \"Basso\"" 2>/dev/null || true
+  fi
+  echo "⚠️ $FINDINGS finding(s), $TOTAL_ERRORS error(s) —$SUMMARY — $REPORT"
+  [ "$FINDINGS" -gt 0 ] && exit 1 || exit 2
 else
   # quiet on clean: ledger line only, no notification, drop the empty report
   rm -f "$REPORT"
