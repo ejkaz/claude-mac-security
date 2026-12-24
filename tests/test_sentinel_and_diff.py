@@ -244,22 +244,22 @@ class TestSentinelBehavior(unittest.TestCase):
 
 
 class TestSnapshotHelpers(unittest.TestCase):
-    def test_egress_fails_closed_when_lulu_cli_missing(self):
+    def test_egress_fails_closed_when_rules_plist_missing(self):
         mod = load_snapshot_module()
-        with mock.patch.object(mod, "find_lulu_cli", return_value=None):
+        with mock.patch.object(mod, "LULU_RULES_PLIST", "/nonexistent/LuLu/rules.plist"):
             with self.assertRaises(SystemExit) as cm:
                 mod.snap_egress()
-            self.assertIn("lulu-cli not found", str(cm.exception))
+            self.assertIn("not found", str(cm.exception))
 
-    def test_egress_fails_closed_when_empty_despite_rules_plist(self):
+    def test_egress_fails_closed_when_rules_plist_unreadable(self):
         mod = load_snapshot_module()
-        empty_ok = subprocess.CompletedProcess(["lulu-cli", "list"], 0, "", "")
-        with mock.patch.object(mod, "find_lulu_cli", return_value="/opt/homebrew/bin/lulu-cli"), \
-             mock.patch.object(mod, "run_proc", return_value=empty_ok), \
-             mock.patch("os.path.exists", return_value=True):
-            with self.assertRaises(SystemExit) as cm:
-                mod.snap_egress()
-            self.assertIn("returned 0 rules", str(cm.exception))
+        with tempfile.TemporaryDirectory() as td:
+            bad = Path(td) / "rules.plist"
+            bad.write_bytes(b"corrupt")
+            with mock.patch.object(mod, "LULU_RULES_PLIST", str(bad)):
+                with self.assertRaises(SystemExit) as cm:
+                    mod.snap_egress()
+                self.assertIn("failed to decode", str(cm.exception))
 
     def test_persistence_surfaces_knockknock_stderr(self):
         mod = load_snapshot_module()
