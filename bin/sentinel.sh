@@ -31,16 +31,83 @@ fi
 
 REPORT="$DATA/audits/sentinel_$(date +%Y%m%d_%H%M%S).md"
 TOTAL_ADDED=0; TOTAL_CHANGED=0; TOTAL_REMOVED=0; TOTAL_ERRORS=0; SUMMARY=""
+CURRENT_KIND=""; CURRENT_CAND=""; CURRENT_ERR=""; SNAP_PID=""; LEDGER_WRITTEN=0
+
+# Clean up any leftover candidate files from a previous SIGKILLed run.
+rm -f "$DATA/snapshots"/.*.json.* "$DATA/snapshots"/.*.err.* 2>/dev/null || true
+
+on_interrupt() {
+  sig="$1"
+  rc="$2"
+  if [ -n "${SNAP_PID:-}" ]; then
+    kill "$SNAP_PID" 2>/dev/null || true
+    wait "$SNAP_PID" 2>/dev/null || true
+    SNAP_PID=""
+  fi
+  rm -f "${CURRENT_CAND:-}" "${CURRENT_ERR:-}" "$DATA/snapshots"/.*.json.* "$DATA/snapshots"/.*.err.* 2>/dev/null || true
+  if [ -n "$CURRENT_KIND" ]; then
+    printf '# failed %s (interrupted by SIG%s)\n' "$TS" "$sig" > "$DATA/snapshots/$CURRENT_KIND.err" 2>/dev/null || true
+    python3 "$BIN/snapshot_io.py" set-status "$DATA" "$CURRENT_KIND" failed "$TS" "interrupted by SIG$sig" 2>/dev/null || true
+  fi
+  if [ "$LEDGER_WRITTEN" -eq 0 ]; then
+    TOTAL_ERRORS=$((TOTAL_ERRORS+1))
+    printf '{"ts": "%s", "mode": "%s", "month": "%s", "added": %d, "changed": %d, "removed": %d, "errors": %d, "interrupted": "SIG%s", "report": "%s"}\n' \
+      "$TS" "$MODE" "$(date +%Y-%m)" "$TOTAL_ADDED" "$TOTAL_CHANGED" "$TOTAL_REMOVED" "$TOTAL_ERRORS" "$sig" "$REPORT" >> "$LEDGER"
+    LEDGER_WRITTEN=1
+  fi
+  exit "$rc"
+}
+trap 'on_interrupt INT 130' INT
+trap 'on_interrupt TERM 143' TERM
+
+record_snap_fail() {
+  kind="$1"; reason="$2"; err_src="$3"
+  {
+    echo "# failed $TS ($reason)"
+    [ -f "$err_src" ] && cat "$err_src"
+  } > "$DATA/snapshots/$kind.err"
+  python3 "$BIN/snapshot_io.py" set-status "$DATA" "$kind" failed "$TS" "$reason" 2>/dev/null || true
+  echo; echo "## $kind: SNAPSHOT FAILED ($reason)"; cat "$DATA/snapshots/$kind.err"
+  TOTAL_ERRORS=$((TOTAL_ERRORS+1))
+  SUMMARY="$SUMMARY $kind:ERR"
+}
 
 {
   echo "# Sentinel run — $TS (mode: $MODE)"
   for kind in persistence egress posture; do
-    if ! python3 "$BIN/snapshot.py" "$kind" > "$DATA/snapshots/$kind.json" 2>"$DATA/snapshots/$kind.err"; then
-      echo; echo "## $kind: SNAPSHOT FAILED"; cat "$DATA/snapshots/$kind.err"
-      TOTAL_ERRORS=$((TOTAL_ERRORS+1))
-      SUMMARY="$SUMMARY $kind:ERR"
+    CURRENT_KIND="$kind"
+    python3 "$BIN/snapshot_io.py" set-status "$DATA" "$kind" started "$TS" "in progress" 2>/dev/null || true
+    cand="$(mktemp "$DATA/snapshots/.$kind.json.XXXXXX")"
+    err_cand="$(mktemp "$DATA/snapshots/.$kind.err.XXXXXX")"
+    CURRENT_CAND="$cand"; CURRENT_ERR="$err_cand"
+    python3 "$BIN/snapshot.py" "$kind" > "$cand" 2>"$err_cand" &
+    SNAP_PID=$!
+    wait "$SNAP_PID"
+    snap_rc=$?
+    SNAP_PID=""
+    fail_reason=""
+    if [ "$snap_rc" -ne 0 ]; then
+      fail_reason="snapshot.py exited $snap_rc"
+    elif ! val_msg="$(python3 "$BIN/snapshot_io.py" validate "$kind" "$cand" 2>&1)"; then
+      fail_reason="snapshot.py produced invalid snapshot (${val_msg:-invalid})"
+    fi
+    if [ -n "$fail_reason" ]; then
+      rm -f "$cand"
+      record_snap_fail "$kind" "$fail_reason" "$err_cand"
+      rm -f "$err_cand"
+      CURRENT_CAND=""; CURRENT_ERR=""; CURRENT_KIND=""
       continue
     fi
+    if ! python3 "$BIN/snapshot_io.py" replace "$cand" "$DATA/snapshots/$kind.json" 2>>"$err_cand"; then
+      rm -f "$cand"
+      record_snap_fail "$kind" "failed to replace $kind.json" "$err_cand"
+      rm -f "$err_cand"
+      CURRENT_CAND=""; CURRENT_ERR=""; CURRENT_KIND=""
+      continue
+    fi
+    mv -f "$err_cand" "$DATA/snapshots/$kind.err" 2>/dev/null || rm -f "$err_cand"
+    python3 "$BIN/snapshot_io.py" set-status "$DATA" "$kind" ok "$TS" 2>/dev/null || true
+    CURRENT_CAND=""; CURRENT_ERR=""; CURRENT_KIND=""
     echo
     DIFF_OUT="$(python3 "$BIN/baseline_diff.py" "$kind" 2>&1)"
     DIFF_RC=$?
@@ -61,6 +128,7 @@ TOTAL_ADDED=0; TOTAL_CHANGED=0; TOTAL_REMOVED=0; TOTAL_ERRORS=0; SUMMARY=""
 
 printf '{"ts": "%s", "mode": "%s", "month": "%s", "added": %d, "changed": %d, "removed": %d, "errors": %d, "report": "%s"}\n' \
   "$TS" "$MODE" "$(date +%Y-%m)" "$TOTAL_ADDED" "$TOTAL_CHANGED" "$TOTAL_REMOVED" "$TOTAL_ERRORS" "$REPORT" >> "$LEDGER"
+LEDGER_WRITTEN=1
 
 FINDINGS=$((TOTAL_ADDED + TOTAL_CHANGED))
 if [ "$FINDINGS" -gt 0 ] || [ "$TOTAL_ERRORS" -gt 0 ]; then

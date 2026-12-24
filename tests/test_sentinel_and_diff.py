@@ -92,6 +92,7 @@ class TestSentinelBehavior(unittest.TestCase):
         (self.data / "baselines").mkdir(parents=True)
         shutil.copy2(BIN / "sentinel.sh", self.fake_bin / "sentinel.sh")
         shutil.copy2(BIN / "baseline_diff.py", self.fake_bin / "baseline_diff.py")
+        shutil.copy2(BIN / "snapshot_io.py", self.fake_bin / "snapshot_io.py")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)
@@ -177,6 +178,69 @@ class TestSentinelBehavior(unittest.TestCase):
         self.assertIn("1 finding(s), 1 error(s)", r.stdout)
         self.assertIn("persistence:ERR", r.stdout)
         self.assertIn("posture:+0/≠1/-0", r.stdout)
+
+    def test_failed_snapshot_preserves_last_good_snapshot_and_records_attempt(self):
+        self.seed_baselines()
+        snaps = self.data / "snapshots"
+        snaps.mkdir(parents=True, exist_ok=True)
+        last_good = json.dumps({"sec": {"k1": {"state": "last_good"}}})
+        (snaps / "persistence.json").write_text(last_good)
+        self.write_stub_snapshot(
+            'import json, sys\n'
+            'if sys.argv[1] == "persistence":\n'
+            '    sys.exit("KnockKnock crashed mid-scan")\n'
+            'print(json.dumps({"sec": {"k1": {"state": "ok"}}}))\n'
+        )
+        r = self.run_sentinel()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual((snaps / "persistence.json").read_text(), last_good)
+        err_text = (snaps / "persistence.err").read_text()
+        self.assertIn("KnockKnock crashed mid-scan", err_text)
+        self.assertEqual(list(snaps.glob(".*")), [])
+        entry = json.loads((self.data / "ledger.jsonl").read_text().strip().splitlines()[-1])
+        self.assertEqual(entry["errors"], 1)
+
+    def test_empty_or_truncated_snapshot_preserves_last_good_snapshot(self):
+        self.seed_baselines()
+        snaps = self.data / "snapshots"
+        snaps.mkdir(parents=True, exist_ok=True)
+        good_egress = json.dumps({"sec": {"k1": {"state": "good_egress"}}})
+        good_posture = json.dumps({"sec": {"k1": {"state": "good_posture"}}})
+        (snaps / "egress.json").write_text(good_egress)
+        (snaps / "posture.json").write_text(good_posture)
+        self.write_stub_snapshot(
+            'import json, sys\n'
+            'if sys.argv[1] == "egress":\n'
+            '    sys.exit(0)\n'
+            'if sys.argv[1] == "posture":\n'
+            '    sys.stdout.write("{truncated")\n'
+            '    sys.exit(0)\n'
+            'print(json.dumps({"sec": {"k1": {"state": "ok"}}}))\n'
+        )
+        r = self.run_sentinel()
+        self.assertEqual(r.returncode, 2, r.stdout + r.stderr)
+        self.assertEqual((snaps / "egress.json").read_text(), good_egress)
+        self.assertEqual((snaps / "posture.json").read_text(), good_posture)
+        self.assertIn("egress:ERR", r.stdout)
+        self.assertIn("posture:ERR", r.stdout)
+        self.assertTrue((snaps / "egress.err").read_text().strip())
+        self.assertTrue((snaps / "posture.err").read_text().strip())
+        self.assertEqual(list(snaps.glob(".*")), [])
+        entry = json.loads((self.data / "ledger.jsonl").read_text().strip().splitlines()[-1])
+        self.assertEqual(entry["errors"], 2)
+
+    def test_valid_candidate_replaces_previous_snapshot(self):
+        self.seed_baselines()
+        snaps = self.data / "snapshots"
+        snaps.mkdir(parents=True, exist_ok=True)
+        (snaps / "persistence.json").write_text(json.dumps({"sec": {"k1": {"state": "stale"}}}))
+        self.write_stub_snapshot(
+            'import json, sys\nprint(json.dumps({"sec": {"k1": {"state": "ok"}}}))\n'
+        )
+        r = self.run_sentinel()
+        self.assertEqual(r.returncode, 0, r.stdout + r.stderr)
+        self.assertEqual(json.loads((snaps / "persistence.json").read_text()), {"sec": {"k1": {"state": "ok"}}})
+        self.assertEqual(list(snaps.glob(".*")), [])
 
 
 class TestSnapshotHelpers(unittest.TestCase):

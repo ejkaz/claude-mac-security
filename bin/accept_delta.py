@@ -15,6 +15,9 @@ import json
 import os
 import sys
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import snapshot_io  # noqa: E402
+
 DATA = os.path.expanduser(os.environ.get("MAC_SECURITY_DATA", "~/.mac-security-suite"))
 
 
@@ -30,6 +33,10 @@ def main():
 
     base_path = f"{DATA}/baselines/{kind}.baseline.json"
     snap_path = f"{DATA}/snapshots/{kind}.json"
+    if "--allow-stale" not in args:
+        fresh, reason = snapshot_io.check_fresh(DATA, kind)
+        if not fresh:
+            sys.exit(f"error: {reason}")
     base = json.load(open(base_path))
     snap = json.load(open(snap_path))
 
