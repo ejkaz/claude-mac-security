@@ -50,11 +50,9 @@ for c in "${CASKS[@]}"; do
   fi
 done
 
-# lulu-cli — MIT, built for agent-driven LuLu rule management
-if have lulu-cli; then echo "  ✅ lulu-cli"; else
-  echo "  ❌ lulu-cli (missing — brew install woop/tap/lulu-cli)"
-  [ "$INSTALL" = 1 ] && brew install woop/tap/lulu-cli
-fi
+# lulu-cli — optional (LuLu <4.6 only; 0.2.0 cannot decode LuLu 4.6.0 rules.plist — snapshot.py reads rules.plist directly)
+if have lulu-cli; then echo "  ⬜ lulu-cli (installed; note 0.2.0 does not support LuLu 4.6.0 — snapshot.py reads rules.plist directly)"
+else echo "  ⬜ lulu-cli (optional, LuLu <4.6 only; snapshot.py reads rules.plist directly)"; fi
 # vt-cli — VirusTotal reputation (release binary; not in brew)
 if have vt; then echo "  ✅ vt (vt-cli)"; else
   echo "  ❌ vt-cli (missing — gh release download -R VirusTotal/vt-cli -p MacOSX.zip, unzip, move 'vt' into PATH, de-quarantine)"
@@ -85,7 +83,7 @@ echo "  1. ClamAV signatures:  freshclam   (first run downloads the DB)"
 echo "  2. VirusTotal key:     vt init     (free key at virustotal.com)"
 echo "  3. Full Disk Access:   System Settings > Privacy & Security > Full Disk Access"
 echo "                         → add your terminal so KnockKnock + osquery tables work."
-echo "  4. LuLu:               launch once, approve the system extension, then lulu-cli drives rules."
+echo "  4. LuLu:               launch once and approve the system extension (snapshot.py reads rules.plist directly)."
 echo "  5. Encrypted DNS:      install a Quad9 DoH configuration profile (quad9.net) —"
 echo "                         encrypted + malware-filtered DNS with no resident daemon."
 echo

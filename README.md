@@ -29,7 +29,7 @@ Baselines, snapshots, and the trend ledger are per-machine state in `~/.mac-secu
 | Skill | Does | Built on |
 |---|---|---|
 | `/mac-security:security-scan` | Read-only sweep: monitoring agents, persistence, malware sigs, network exposure, hardening posture. Diffs a baseline. | native macOS + osquery |
-| `/mac-security:firewall` | Egress advisor — review/curate LuLu's per-process allowlist; diff live connections. | LuLu + lulu-cli + Netiquette |
+| `/mac-security:firewall` | Egress advisor — review/curate LuLu's per-process allowlist; diff live connections. | LuLu (`rules.plist`) + Netiquette |
 | `/mac-security:persistence-watch` | Enumerate all persistence, diff a baseline, VirusTotal reputation per binary. | KnockKnock |
 | `/mac-security:malware-triage <path>` | On-demand triage of a file/app: signature + IOC + capability + reputation. | ClamAV · YARA · capa · vt-cli |
 | `/mac-security:harden` | Hardening-index score + audit-only CIS/NIST checklist. Never auto-applies. | Lynis · mSCP |
@@ -54,7 +54,7 @@ The optional `hooks/hooks.json` PreToolUse guard (blocks `curl|sh` pipe-to-shell
 
 ## Toolchain (all open-source)
 
-**Headless / agent-driven:** LuLu + [lulu-cli](https://github.com/woop/lulu-cli) · [KnockKnock](https://github.com/objective-see/KnockKnock) · [Netiquette](https://github.com/objective-see/Netiquette) · ClamAV · [YARA](https://github.com/VirusTotal/yara) · [capa](https://github.com/mandiant/capa) · [vt-cli](https://github.com/VirusTotal/vt-cli) · [Lynis](https://github.com/CISOfy/lynis) · osquery (ad-hoc CLI only).
+**Headless / agent-driven:** LuLu (direct `rules.plist` read; note `lulu-cli` 0.2.0 does not support LuLu 4.6.0) · [KnockKnock](https://github.com/objective-see/KnockKnock) · [Netiquette](https://github.com/objective-see/Netiquette) · ClamAV · [YARA](https://github.com/VirusTotal/yara) · [capa](https://github.com/mandiant/capa) · [vt-cli](https://github.com/VirusTotal/vt-cli) · [Lynis](https://github.com/CISOfy/lynis) · osquery (ad-hoc CLI only).
 
 **GUI guardians (install-and-forget, not agent-drivable):** [BlockBlock](https://objective-see.org/products/blockblock.html), [OverSight](https://objective-see.org/products/oversight.html), [RansomWhere?](https://objective-see.org/products/ransomwhere.html).
 
