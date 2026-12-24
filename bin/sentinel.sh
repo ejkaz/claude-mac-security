@@ -32,15 +32,40 @@ fi
 REPORT="$DATA/audits/sentinel_$(date +%Y%m%d_%H%M%S).md"
 TOTAL_ADDED=0; TOTAL_CHANGED=0; TOTAL_REMOVED=0; TOTAL_ERRORS=0; SUMMARY=""
 
+validate_snapshot() {
+  [ -s "$1" ] || return 1
+  python3 -c 'import json, sys; d = json.load(open(sys.argv[1])); sys.exit(0 if isinstance(d, dict) and all(isinstance(v, dict) for v in d.values()) else 1)' "$1" 2>/dev/null
+}
+
 {
   echo "# Sentinel run — $TS (mode: $MODE)"
   for kind in persistence egress posture; do
-    if ! python3 "$BIN/snapshot.py" "$kind" > "$DATA/snapshots/$kind.json" 2>"$DATA/snapshots/$kind.err"; then
-      echo; echo "## $kind: SNAPSHOT FAILED"; cat "$DATA/snapshots/$kind.err"
+    cand="$(mktemp "$DATA/snapshots/.$kind.json.XXXXXX")"
+    err_cand="$(mktemp "$DATA/snapshots/.$kind.err.XXXXXX")"
+    python3 "$BIN/snapshot.py" "$kind" > "$cand" 2>"$err_cand"
+    snap_rc=$?
+    fail_reason=""
+    if [ "$snap_rc" -ne 0 ]; then
+      fail_reason="snapshot.py exited $snap_rc"
+    elif [ ! -s "$cand" ]; then
+      fail_reason="snapshot.py produced empty output"
+    elif ! validate_snapshot "$cand"; then
+      fail_reason="snapshot.py produced incomplete or invalid JSON"
+    fi
+    if [ -n "$fail_reason" ]; then
+      rm -f "$cand"
+      {
+        echo "# failed $TS ($fail_reason)"
+        cat "$err_cand"
+      } > "$DATA/snapshots/$kind.err"
+      rm -f "$err_cand"
+      echo; echo "## $kind: SNAPSHOT FAILED ($fail_reason)"; cat "$DATA/snapshots/$kind.err"
       TOTAL_ERRORS=$((TOTAL_ERRORS+1))
       SUMMARY="$SUMMARY $kind:ERR"
       continue
     fi
+    mv -f "$cand" "$DATA/snapshots/$kind.json"
+    mv -f "$err_cand" "$DATA/snapshots/$kind.err"
     echo
     DIFF_OUT="$(python3 "$BIN/baseline_diff.py" "$kind" 2>&1)"
     DIFF_RC=$?
