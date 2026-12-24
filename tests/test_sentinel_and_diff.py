@@ -92,6 +92,7 @@ class TestSentinelBehavior(unittest.TestCase):
         (self.data / "baselines").mkdir(parents=True)
         shutil.copy2(BIN / "sentinel.sh", self.fake_bin / "sentinel.sh")
         shutil.copy2(BIN / "baseline_diff.py", self.fake_bin / "baseline_diff.py")
+        shutil.copy2(BIN / "snapshot_io.py", self.fake_bin / "snapshot_io.py")
 
     def tearDown(self):
         shutil.rmtree(self.tmp, ignore_errors=True)

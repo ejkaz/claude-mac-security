@@ -11,14 +11,15 @@
 
 set -uo pipefail
 BIN="$(cd "$(dirname "$0")" && pwd)"
-DATA="$HOME/.mac-security-suite"
+DATA="${MAC_SECURITY_DATA:-$HOME/.mac-security-suite}"
 mkdir -p "$DATA/snapshots"
 
 if [ "${1:-}" = "--seed" ]; then
   echo "== Seeding baselines (requires LuLu approved + FDA granted) =="
+  TS="$(date +%Y-%m-%dT%H:%M:%S%z)"
   ok=0; fail=0
   for kind in persistence egress posture; do
-    if python3 "$BIN/snapshot.py" "$kind" > "$DATA/snapshots/$kind.json" 2>/dev/null; then
+    if python3 "$BIN/snapshot_io.py" safe-capture "$BIN/snapshot.py" "$DATA" "$kind" "$TS"; then
       python3 "$BIN/baseline_diff.py" "$kind" --init && ok=$((ok+1))
     else
       echo "  ❌ $kind snapshot failed — gate not cleared yet? (egress needs LuLu, persistence needs KnockKnock+FDA)"
