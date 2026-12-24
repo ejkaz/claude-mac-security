@@ -1,6 +1,6 @@
 # Known-Good Egress Baseline — EXAMPLE TEMPLATE
 
-> Template. Populate from your own `Netiquette -list -pretty` + `lulu-cli list` output and keep
+> Template. Populate from your own `Netiquette -list -pretty` + `bin/snapshot.py egress` output and keep
 > private — your real destination list fingerprints your machine. A flow NOT listed here, from
 > an unexpected process, is a finding.
 

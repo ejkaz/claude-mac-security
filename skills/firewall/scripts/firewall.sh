@@ -1,8 +1,11 @@
 #!/usr/bin/env bash
 # firewall :: read-only snapshot — LuLu rules, live connections, inbound listeners.
-# No sudo, no mutations. Emits Markdown to stdout. Rule WRITES are never done here;
-# the skill proposes `lulu-cli add/delete` commands for the user to run.
+# No sudo, no mutations. Emits Markdown to stdout. Reads LuLu rules.plist directly
+# via bin/snapshot.py (lulu-cli 0.2.0 cannot decode LuLu 4.6.0 rules.plist).
 set -uo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
+PLUGIN_BIN="$(cd "$SCRIPT_DIR/../../../bin" && pwd)"
 
 ts()   { date "+%Y-%m-%d %H:%M:%S %Z"; }
 hr()   { printf '\n## %s\n\n' "$1"; }
@@ -20,19 +23,22 @@ if [ -d /Applications/LuLu.app ]; then
 else
   note "❌ LuLu.app not found — install: \`brew install --cask lulu\` (then approve its system extension)."
 fi
-if have lulu-cli; then note "✅ lulu-cli on PATH."
-else note "❌ lulu-cli missing — \`brew install woop/tap/lulu-cli\`."; fi
+if [ -r /Library/Objective-See/LuLu/rules.plist ]; then
+  note "✅ LuLu rules.plist readable (decoded directly via bin/snapshot.py)."
+else
+  note "❌ /Library/Objective-See/LuLu/rules.plist not readable."
+fi
 
 # ── LuLu rules (read-only) ─────────────────────────────────────────────────
 hr "LuLu rules (current allow/block set)"
-if have lulu-cli; then
-  code "$(lulu-cli list 2>&1 || echo '(could not read rules — LuLu may not be initialized; launch it once)')"
+if [ -f "$PLUGIN_BIN/snapshot.py" ]; then
+  code "$(python3 -B "$PLUGIN_BIN/snapshot.py" egress 2>&1 || true)"
 else
-  note "_lulu-cli not installed — skipping rule dump._"
+  note "_bin/snapshot.py not found — skipping rule dump._"
 fi
 
-hr "LuLu recent rules (last 30)"
-if have lulu-cli; then code "$(lulu-cli recent 30 2>&1 || true)"; else note "_n/a_"; fi
+hr "LuLu recent rules"
+note "_Open LuLu, then Rules, and choose its recent view. LuLu works this out from creation dates, so the list above cannot show it._"
 
 # ── Live connections via Netiquette (JSON) ─────────────────────────────────
 hr "Live connections (Netiquette)"
@@ -58,4 +64,4 @@ hr "Inbound — listening sockets (your user; non-loopback binds are the finding
 code "$(lsof -nP -iTCP -sTCP:LISTEN 2>/dev/null | awk 'NR>1{print $1, $9}' | sort -u)"
 note "_pf rules need root: run \`sudo pfctl -s info\` and \`sudo pfctl -s rules\` yourself._"
 
-printf '\n---\n_Read-only. To change LuLu rules, the skill proposes `sudo lulu-cli add/delete ...` then a single `sudo lulu-cli reload` (reload = ~8s filtering gap)._\n'
+printf '\n---\n_Read-only. On LuLu 4.6+, edit rules in LuLu.app (lulu-cli 0.2.0 cannot decode LuLu 4.6 rules.plist)._\n'
