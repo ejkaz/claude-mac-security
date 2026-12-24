@@ -2,7 +2,7 @@
 name: firewall
 description: >-
   Reviews the Mac's network firewall in both directions, read-only: outbound flows and LuLu
-  per-process allow/block rules (lulu-cli, Netiquette), and inbound exposure — listening ports,
+  per-process allow/block rules (LuLu rules file, Netiquette), and inbound exposure — listening ports,
   application-firewall and stealth state, and pf packet-filter rules — diffed against a baseline;
   proposes rule changes as commands the user runs. Modes: review, rules, connections, recent,
   inbound. Use when: "what is my mac connecting to", "block this app from phoning home", "review
@@ -35,7 +35,7 @@ LuLu must have been launched once and its system extension approved.
 | `firewall` (default) | Review posture: list current rules + snapshot live egress, attribute each destination, flag anything unexpected vs `references/egress_baseline.md`. |
 | `firewall rules` | `python3 ${CLAUDE_PLUGIN_ROOT}/bin/snapshot.py egress` — dump the current allow/block rule set, grouped by process. |
 | `firewall connections` | `Netiquette -list -names -pretty -skipApple` → parse JSON, diff vs baseline, surface NEW listeners/flows. |
-| `firewall recent` | Filter `(recent)` entries in `bin/snapshot.py egress` output (or review LuLu.app Rules window). |
+| `firewall recent` | Ask the user to open the recent view in LuLu's Rules window. LuLu works it out from creation dates; the rule list from `bin/snapshot.py egress` cannot show it. |
 | `firewall inbound` | Inbound exposure: listening sockets (`lsof -iTCP -sTCP:LISTEN -nP`, `lsof -iUDP -nP`), app-firewall state (`socketfilterfw --getglobalstate --getstealthmode --getblockall --listapps`), and pf (`sudo pfctl -s info`, `sudo pfctl -s rules` — surface the command, the user runs it). Flag anything bound to `*`/`0.0.0.0` rather than `127.0.0.1`. |
 
 ## Run

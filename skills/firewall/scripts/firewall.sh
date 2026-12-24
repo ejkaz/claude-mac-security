@@ -38,7 +38,7 @@ else
 fi
 
 hr "LuLu recent rules"
-note "_Use LuLu's Rules window or filter `(recent)` in the rule list above (lulu-cli 0.2.0 does not decode LuLu 4.6.0 rules.plist)._"
+note "_Open LuLu, then Rules, and choose its recent view. LuLu works this out from creation dates, so the list above cannot show it._"
 
 # ── Live connections via Netiquette (JSON) ─────────────────────────────────
 hr "Live connections (Netiquette)"
